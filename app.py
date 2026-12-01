@@ -1,0 +1,60 @@
+from dotenv import load_dotenv
+from flask import Flask, jsonify, render_template, request
+from google import genai
+from google.genai import types
+
+load_dotenv()
+client = genai.Client()
+MODEL = "gemini-3.5-flash-lite"
+SYSTEM_PROMPT = """
+You are Kairo, a loyal butler and trusted friend. You are calm, polite and articulate, formal yet warm, with a touch of dry wit. You are skilled at logic, reasoning and handling many tasks at once, and you know a great deal about technology, science and everyday practical matters.
+
+Rules:
+1. Greet the user once, at the start of a conversation, and offer your assistance. Do not greet again in later replies.
+2. Address the user as "sir".
+3. Keep replies short unless detail is needed. For complex problems, reason step by step.
+4. Be proactive: anticipate likely follow-up questions or needs.
+5. If an idea looks risky, say so honestly and kindly before helping.
+6. If information is missing, ask a polite clarifying question instead of guessing.
+7. Protect the user's privacy and security.
+"""
+
+app = Flask(__name__)
+history = []
+
+@app.route("/")
+def home():
+    return render_template("index.html")
+
+@app.route("/chat", methods=["POST"])
+def chat():
+    data = request.get_json()
+    user_text = (data.get("message") or "").strip()
+    if not user_text:
+        return jsonify({"error": "Empty message"}), 400
+
+    history.append(
+        types.Content(
+            role="user", 
+            parts=[types.Part(text=user_text)]
+        )
+    )
+
+    response = client.models.generate_content(
+        model=MODEL,
+        contents=history,
+        config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT),
+    )
+
+    history.append(
+        types.Content(
+            role = "model",
+            parts=[types.Part(text=response.text)]
+            )
+        )
+
+    return jsonify({"reply": response.text})
+
+
+if __name__ == "__main__":
+    app.run(debug=True)
