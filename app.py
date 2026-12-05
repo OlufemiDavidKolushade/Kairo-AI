@@ -1,5 +1,5 @@
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, jsonify, render_template, request
 from google import genai
 from google.genai import types
 
@@ -40,21 +40,31 @@ def chat():
         )
     )
 
-    response = client.models.generate_content(
-        model=MODEL,
-        contents=history,
-        config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT),
-    )
-
-    history.append(
-        types.Content(
-            role = "model",
-            parts=[types.Part(text=response.text)]
+    def generate():
+        full_reply = ""
+        try:
+            stream = client.models.generate_content_stream(
+                model=MODEL,
+                contents=history,
+                config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT)
+            )
+            for chunk in stream:
+                piece = chunk.text or ""
+                full_reply += piece
+                yield piece
+                
+        except Exception:
+            history.pop() #This removes the message that never got an answer
+            yield  "\n (Sorry, sir, something went wrong. Please try again.)"
+            return
+        history.append(
+            types.Content(
+                role="model",
+                parts=[types.Part(text=full_reply)]
             )
         )
-
-    return jsonify({"reply": response.text})
-
+    
+    return Response(generate(), mimetype="text/plain")
 
 if __name__ == "__main__":
     app.run(debug=True)
