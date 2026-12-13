@@ -3,6 +3,8 @@ from flask import Flask, Response, jsonify, render_template, request
 from google import genai
 from google.genai import types
 
+from db import create_conversation, load_history, save_message
+
 load_dotenv()
 client = genai.Client()
 MODEL = "gemini-3.5-flash-lite"
@@ -20,25 +22,33 @@ Rules:
 """
 
 app = Flask(__name__)
-history = []
+
+
+def rows_to_contents(rows):
+    return [
+        types.Content(role=role, parts=[types.Part(text=content)])
+        for role, content in rows
+    ]
+
 
 @app.route("/")
 def home():
     return render_template("index.html")
 
+
 @app.route("/chat", methods=["POST"])
 def chat():
     data = request.get_json()
     user_text = (data.get("message") or "").strip()
+    conversation_id = data.get("conversation_id")
     if not user_text:
         return jsonify({"error": "Empty message"}), 400
 
-    history.append(
-        types.Content(
-            role="user", 
-            parts=[types.Part(text=user_text)]
-        )
-    )
+    if conversation_id is None:
+        conversation_id = create_conversation()
+
+    user_content = types.Content(role="user", parts=[types.Part(text=user_text)])
+    history = rows_to_contents(load_history(conversation_id)) + [user_content]
 
     def generate():
         full_reply = ""
@@ -46,25 +56,29 @@ def chat():
             stream = client.models.generate_content_stream(
                 model=MODEL,
                 contents=history,
-                config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT)
+                config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT),
             )
             for chunk in stream:
                 piece = chunk.text or ""
                 full_reply += piece
                 yield piece
-                
         except Exception:
-            history.pop() #This removes the message that never got an answer
-            yield  "\n (Sorry, sir, something went wrong. Please try again.)"
+            yield "\n(Sorry, sir, something went wrong. Please try again.)"
             return
-        history.append(
-            types.Content(
-                role="model",
-                parts=[types.Part(text=full_reply)]
-            )
-        )
-    
-    return Response(generate(), mimetype="text/plain")
+
+        save_message(conversation_id, "user", user_text)
+        save_message(conversation_id, "model", full_reply)
+
+    response = Response(generate(), mimetype="text/plain")
+    response.headers["X-Conversation-Id"] = str(conversation_id)
+    return response
+
+
+@app.route("/history/<int:conversation_id>")
+def get_history(conversation_id):
+    rows = load_history(conversation_id)
+    return jsonify([{"role": role, "content": content} for role, content in rows])
+
 
 if __name__ == "__main__":
     app.run(debug=True)

@@ -9,7 +9,11 @@
 </head>
 
 <body>
-    <header>Kairo</header>
+    <header>
+        <span>Kairo</span>
+        <button id="new-chat" type="button">New chat</button>
+    </header>
+
     <div id="messages"></div>
 
     <form id="chat-form">
@@ -21,6 +25,9 @@
         const form = document.getElementById("chat-form");
         const input = document.getElementById("input");
         const messages = document.getElementById("messages");
+        const newChatButton = document.getElementById("new-chat");
+
+        let conversationId = localStorage.getItem("conversationId");
 
         function addMessage(text, who) {
             const div = document.createElement("div");
@@ -31,7 +38,20 @@
             return div;
         }
 
-        form.addEventListener("submit", async (e) => {
+        async function restoreChat() {
+            if (!conversationId) return;
+            try {
+                const res = await fetch("/history/" + conversationId);
+                const rows = await res.json();
+                for (const row of rows) {
+                    addMessage(row.content, row.role === "user" ? "user" : "kairo");
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        }
+
+        form.addEventListener("submit", async(e) => {
             e.preventDefault();
             const text = input.value.trim();
             if (!text) return;
@@ -44,8 +64,13 @@
             try {
                 const res = await fetch("/chat", {
                     method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ message: text }),
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        message: text,
+                        conversation_id: conversationId
+                    }),
                 });
 
                 if (!res.ok) {
@@ -53,13 +78,21 @@
                     return;
                 }
 
+                conversationId = res.headers.get("X-Conversation-Id");
+                localStorage.setItem("conversationId", conversationId);
+
                 const reader = res.body.getReader();
                 const decoder = new TextDecoder();
 
                 while (true) {
-                    const { done, value } = await reader.read();
+                    const {
+                        done,
+                        value
+                    } = await reader.read();
                     if (done) break;
-                    bubble.textContent += decoder.decode(value, { stream: true });
+                    bubble.textContent += decoder.decode(value, {
+                        stream: true
+                    });
                     messages.scrollTop = messages.scrollHeight;
                 }
             } catch (err) {
@@ -67,6 +100,14 @@
                 bubble.textContent = "Error: " + err.message;
             }
         });
+
+        newChatButton.addEventListener("click", () => {
+            localStorage.removeItem("conversationId");
+            conversationId = null;
+            messages.innerHTML = "";
+        });
+
+        restoreChat();
     </script>
 </body>
 

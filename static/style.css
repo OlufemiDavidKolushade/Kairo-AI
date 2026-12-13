@@ -13,6 +13,9 @@ header {
     font-size: 1.25rem;
     font-weight: 600;
     border-bottom: 1px solid #374151;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
 }
 
 #messages {
@@ -67,4 +70,10 @@ button {
     color: white;
     font-size: 1rem;
     cursor: pointer;
+}
+
+#new-chat {
+    padding: 6px 12px;
+    font-size: 0.9rem;
+    background: #374151;
 }
